@@ -1,6 +1,8 @@
 <?php
 
 namespace App\Http\Requests\Cliente;
+
+use App\Models\ClienteSource;
 use Illuminate\Contracts\Validation\Validator;
 use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Foundation\Http\FormRequest;
@@ -14,27 +16,25 @@ class StoreClienteRequest extends FormRequest
 
     public function rules(): array
     {
-        $sourceId = $this->input('source_id');
-        $source = $sourceId ? \App\Models\ClienteSource::find($sourceId) : null;
-        $isUpsertSource = $source && $source->name === 'Producto detalle';
+        $sourceId = filter_var($this->input('source_id'), FILTER_VALIDATE_INT);
+        $source = $sourceId !== false ? ClienteSource::find($sourceId) : null;
+        $isUpsertSource = $source?->name === 'Producto detalle';
 
         return [
             'name' => 'required|string|min:2|max:100',
-            'email' => $isUpsertSource ? 
-                'required|email|max:100' : 
-                'required|email|unique:clientes,email|max:100',
-            'celular' => $isUpsertSource ? [
+            'email' => $isUpsertSource
+                ? 'bail|required|email|max:100'
+                : 'bail|required|email|max:100|unique:clientes,email',
+            'celular' => [
+                'bail',
                 'required',
                 'string',
-                'regex:/^\+\d{1,3}\s?\d{1,15}(?:[-\s]?\d+)*$/'
-            ] : [
-                'required',
-                'string',
-                'unique:clientes,celular',
-                'regex:/^\+\d{1,3}\s?\d{1,15}(?:[-\s]?\d+)*$/'
+                'max:32',
+                'regex:/^\+\d{1,3}\s?\d{1,15}(?:[-\s]?\d+)*$/',
+                ...($isUpsertSource ? [] : ['unique:clientes,celular']),
             ],
-            'source_id' => 'required|exists:cliente_sources,id',
-            'producto_id' => 'nullable|exists:productos,id',
+            'source_id' => 'bail|required|integer|exists:cliente_sources,id',
+            'producto_id' => 'bail|nullable|integer|exists:productos,id',
         ];
     }
 

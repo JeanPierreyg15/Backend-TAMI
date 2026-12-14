@@ -44,6 +44,7 @@ class ClienteControllerTest extends TestCase
     public function crea_un_cliente_desde_el_formulario_publico(): void
     {
         $this->postJson('/api/v1/clientes', [
+            'id' => 900001,
             'name' => 'Ana Torres',
             'email' => 'ana.torres@example.com',
             'celular' => '+51 999-888-777',
@@ -54,6 +55,7 @@ class ClienteControllerTest extends TestCase
             'email' => 'ana.torres@example.com',
             'source_id' => $this->sourceInicio->id,
         ]);
+        $this->assertDatabaseMissing('clientes', ['id' => 900001]);
     }
 
     #[Test]
@@ -74,23 +76,35 @@ class ClienteControllerTest extends TestCase
     }
 
     #[Test]
-    public function limita_los_intentos_del_endpoint_publico(): void
+    public function permite_cinco_intentos_por_minuto_en_el_endpoint_publico(): void
     {
-        for ($i = 0; $i < 10; $i++) {
+        for ($i = 0; $i < 5; $i++) {
             $this->postJson('/api/v1/clientes', [
                 'name' => "Lead {$i}",
                 'email' => "lead{$i}@example.com",
                 'celular' => '+51 999-' . str_pad((string) $i, 3, '0', STR_PAD_LEFT) . '-000',
                 'source_id' => $this->sourceInicio->id,
-            ]);
+            ])->assertCreated();
         }
 
-        $this->postJson('/api/v1/clientes', [
-            'name' => 'Lead 11',
-            'email' => 'lead11@example.com',
-            'celular' => '+51 999-011-000',
-            'source_id' => $this->sourceInicio->id,
-        ])->assertStatus(429);
+        $this->postJson('/api/v1/clientes', [])->assertTooManyRequests()->assertHeader('Retry-After');
+    }
+
+    #[Test]
+    public function la_cuota_horaria_persiste_al_vencer_la_cuota_por_minuto(): void
+    {
+        for ($attempt = 1; $attempt <= 15; $attempt++) {
+            $this->postJson('/api/v1/clientes', [])->assertUnprocessable();
+            if ($attempt % 5 === 0) {
+                $this->travel(61)->seconds();
+            }
+        }
+
+        $this->postJson('/api/v1/clientes', [])->assertTooManyRequests()->assertHeader('Retry-After');
+
+        $this->travel(1)->hour();
+        $this->postJson('/api/v1/clientes', [])->assertUnprocessable();
+        $this->travelBack();
     }
 
     #[Test]

@@ -19,6 +19,7 @@ class ProductoResource extends JsonResource
 
     public function toArray(Request $request): array
     {
+        $isAdmin = $request->user('sanctum')?->hasRole('ADMIN') ?? false;
         $popupMobileImage = $this->popup_mobile_image_url;
         $popupMobileImage2 = $this->popup_mobile_image2_url;
 
@@ -32,8 +33,8 @@ class ProductoResource extends JsonResource
             'nombre' => $this->nombre,
             'link' => $this->link,
             'subtitulo' => $this->subtitulo,
-            'stock' => $this->stock,
-            'precio' => $this->precio,
+            'stock' => $this->when($isAdmin, $this->stock),
+            'precio' => $this->when($isAdmin, $this->precio),
             'seccion' => $this->seccion,
             'descripcion' => $this->descripcion,
             'video_url' => $this->video_url,
@@ -121,7 +122,9 @@ class ProductoResource extends JsonResource
 
             'productos_relacionados' => $this->withRelacionados
                 ? ProductoRelacionadoResource::collection($this->productosRelacionados)
-                : $this->productosRelacionados,
+                : ($isAdmin
+                    ? $this->productosRelacionados
+                    : $this->productosRelacionados->makeHidden(['precio', 'stock'])),
 
             'etiqueta' => $this->etiqueta ? [
                 'meta_titulo' => $this->etiqueta->meta_titulo,

@@ -12,6 +12,7 @@ use App\Http\Contains\HttpStatusCode;
 use App\Http\Resources\BlogResource;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 use App\Traits\SafeErrorTrait;
 
@@ -256,7 +257,9 @@ class BlogController extends Controller
             $blogData = [
                 "titulo" => $datosValidados["titulo"],
                 "producto_id" => $datosValidados["producto_id"],
-                "link" => $datosValidados["link"],
+                // Sanear el link: evita caracteres inválidos en URLs y en el
+                // sistema de archivos al generar el sitio estático (ej. ":" en Windows)
+                "link" => Str::slug($datosValidados["link"]),
                 "subtitulo1" => $datosValidados["subtitulo1"],
                 "subtitulo2" => $datosValidados["subtitulo2"],
                 "video_url" => $datosValidados["video_url"],
@@ -471,9 +474,28 @@ class BlogController extends Controller
     public function showLink(string $link)
     {
         try {
-            $blog = Blog::with(['imagenes', 'parrafos', 'producto', 'etiqueta'])
+            $with = ['imagenes', 'parrafos', 'producto', 'etiqueta'];
+
+            $blog = Blog::with($with)
                 ->where('link', $link)
-                ->firstOrFail();
+                ->first();
+
+            // Fallback: comparar slugs normalizados para tolerar diferencias
+            // de formato (espacios, ":", ",", acentos) en links guardados antes
+            // de sanitizarlos al crear/actualizar.
+            if (!$blog) {
+                $slug = Str::slug($link);
+                $blog = Blog::with($with)
+                    ->get()
+                    ->first(fn ($blogEncontrado) => Str::slug((string) $blogEncontrado->link) === $slug);
+            }
+
+            if (!$blog) {
+                return $this->apiResponse->errorResponse(
+                    'Blog no encontrado',
+                    HttpStatusCode::NOT_FOUND
+                );
+            }
 
             return $this->apiResponse->successResponse(
                 new BlogResource($blog),
@@ -594,6 +616,11 @@ class BlogController extends Controller
                 if ($request->has($campo)) {
                     $camposActualizar[$campo] = $datosValidados[$campo];
                 }
+            }
+
+            // Sanear el link (mismo criterio que en store)
+            if ($request->has('link')) {
+                $camposActualizar['link'] = Str::slug($datosValidados['link']);
             }
 
             if ($request->hasFile('miniatura')) {

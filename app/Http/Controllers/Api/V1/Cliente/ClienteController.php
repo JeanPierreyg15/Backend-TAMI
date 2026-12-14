@@ -239,7 +239,7 @@ class ClienteController extends Controller
             DB::commit();
 
             // Enviar correo de bienvenida si se proporcionó email
-            if ($request->email) {
+            if ($datosValidados['email']) {
                 try {
                     $enviadoProducto = false;
 
@@ -250,7 +250,7 @@ class ClienteController extends Controller
                             if ($emailPaso1) {
                                 $asunto = $emailPaso1->asunto ?? 'Información sobre ' . $producto->nombre;
                                 $mensaje = $emailPaso1->mensaje ?? '';
-                                $mensaje = str_replace('{{nombre}}', $request->name, $mensaje);
+                                $mensaje = str_replace('{{nombre}}', $datosValidados['name'], $mensaje);
 
                                 $productData = [
                                     'name' => $producto->nombre,
@@ -258,11 +258,11 @@ class ClienteController extends Controller
                                         ? url($emailPaso1->imagen_url)
                                         : asset('email/default-product.webp'),
                                     'video_url' => $producto->video_url ?? null,
-                                    'client_name' => $request->name,
+                                    'client_name' => $datosValidados['name'],
                                     'mensaje_html' => $mensaje,
                                 ];
 
-                                Mail::to($request->email)->send(
+                                Mail::to($datosValidados['email'])->send(
                                     new \App\Mail\ProductInfoMail(['product' => $productData], 'emails.product-generic', $asunto)
                                 );
                                 $enviadoProducto = true;
@@ -283,11 +283,11 @@ class ClienteController extends Controller
                                     ? url($imagenPrincipal->url_imagen)
                                     : asset('email/default-product.webp'),
                                 'video_url' => $producto->video_url ?? null,
-                                'client_name' => $request->name,
+                                'client_name' => $datosValidados['name'],
                                 'mensaje_html' => "Información sobre {$producto->nombre}<br><br>Precio: S/ {$producto->precio}<br><br>Puedes ver más detalles aquí: <a href='" . url('/productos/' . $producto->link) . "'>Ver producto</a>",
                             ];
 
-                            Mail::to($request->email)->send(
+                            Mail::to($datosValidados['email'])->send(
                                 new \App\Mail\ProductInfoMail(['product' => $productData], 'emails.product-generic', 'Información sobre ' . $producto->nombre)
                             );
                             $enviadoProducto = true;
