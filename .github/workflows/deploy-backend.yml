@@ -1,10 +1,10 @@
-name: Deploy Next.js to Hostinger (Backend)
+name: Deploy Laravel Backend
 
 on:
   push:
     branches:
-      - master
-      - pre-master
+      - main
+      - pre-main
   workflow_dispatch:
 
 jobs:
@@ -13,6 +13,9 @@ jobs:
     timeout-minutes: 15
 
     steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
       - name: Install SSH Key
         uses: shimataro/ssh-key-action@v2
         with:
@@ -21,26 +24,30 @@ jobs:
 
       - name: Set Target Environment
         run: |
-          if [[ "${{ github.ref }}" == "refs/heads/pre-master" ]]; then
-            echo "DEST_PATH=~/domains/staging.tamimaquinarias.com/public_html/back" >> $GITHUB_ENV
-            echo "BRANCH=pre-master" >> $GITHUB_ENV
+          if [[ "${{ github.ref }}" == "refs/heads/pre-main" ]]; then
+            echo "DEST_PATH=~/domains/staging.tamimaquinarias.com/public_html/back/" >> $GITHUB_ENV
           else
-            echo "DEST_PATH=~/domains/tamimaquinarias.com/public_html/back" >> $GITHUB_ENV
-            echo "BRANCH=master" >> $GITHUB_ENV
+            echo "DEST_PATH=~/domains/tamimaquinarias.com/public_html/back/" >> $GITHUB_ENV
           fi
 
-      - name: Deploy and Migrate via SSH
+      - name: Deploy Backend with Rsync
+        run: |
+          rsync -avz \
+            --exclude='.git/' \
+            --exclude='.github/' \
+            --exclude='.env' \
+            --exclude='.env.*' \
+            --exclude='vendor/' \
+            --exclude='storage/' \
+            --exclude='node_modules/' \
+            -e "ssh -p ${{ secrets.SERVER_PORT }} -o StrictHostKeyChecking=no" \
+            ./ ${{ secrets.SERVER_USER }}@${{ secrets.SERVER_HOST }}:${{ env.DEST_PATH }}
+
+      - name: Clear Laravel Cache
         run: |
           ssh -p ${{ secrets.SERVER_PORT }} \
               -o StrictHostKeyChecking=no \
               ${{ secrets.SERVER_USER }}@${{ secrets.SERVER_HOST }} \
               "cd ${{ env.DEST_PATH }} && \
-               git fetch origin && \
-               git reset --hard origin/${{ env.BRANCH }} && \
-               composer install --no-dev --optimize-autoloader && \
-               if [ \"${{ env.BRANCH }}\" = \"pre-master\" ]; then php artisan migrate --force; fi && \
                php artisan storage:link || true && \
-               php artisan route:clear && \
-               php artisan config:clear && \
-               php artisan cache:clear && \
-               php artisan view:clear"
+               php artisan optimize:clear"
