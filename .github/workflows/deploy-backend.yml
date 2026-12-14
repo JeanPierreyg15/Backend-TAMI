@@ -3,8 +3,8 @@ name: Deploy Laravel Backend
 on:
   push:
     branches:
-      - main
-      - pre-main
+      - master
+      - pre-master
   workflow_dispatch:
 
 jobs:
@@ -24,7 +24,7 @@ jobs:
 
       - name: Set Target Environment
         run: |
-          if [[ "${{ github.ref }}" == "refs/heads/pre-main" ]]; then
+          if [[ "${{ github.ref }}" == "refs/heads/pre-master" ]]; then
             echo "DEST_PATH=~/domains/staging.tamimaquinarias.com/public_html/back/" >> $GITHUB_ENV
           else
             echo "DEST_PATH=~/domains/tamimaquinarias.com/public_html/back/" >> $GITHUB_ENV
