@@ -21,7 +21,10 @@ class AppServiceProvider extends ServiceProvider
 
         // Rate Limiter para Formularios Públicos (Spam)
         \Illuminate\Support\Facades\RateLimiter::for('public-forms', function (\Illuminate\Http\Request $request) {
-            return \Illuminate\Cache\RateLimiting\Limit::perMinute(10)->by($request->ip());
+            return [
+                \Illuminate\Cache\RateLimiting\Limit::perMinute(5)->by('minute:'.$request->ip()),
+                \Illuminate\Cache\RateLimiting\Limit::perHour(15)->by('hour:'.$request->ip()),
+            ];
         });
 
         // Rate Limiter General para API 60 peticiones maximas por minuto

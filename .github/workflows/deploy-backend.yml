@@ -1,4 +1,4 @@
-name: Deploy Next.js to Hostinger (Backend)
+name: Deploy Laravel Backend
 
 on:
   push:
@@ -13,6 +13,9 @@ jobs:
     timeout-minutes: 15
 
     steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
       - name: Install SSH Key
         uses: shimataro/ssh-key-action@v2
         with:
@@ -22,25 +25,49 @@ jobs:
       - name: Set Target Environment
         run: |
           if [[ "${{ github.ref }}" == "refs/heads/pre-master" ]]; then
-            echo "DEST_PATH=~/domains/staging.tamimaquinarias.com/public_html/back" >> $GITHUB_ENV
-            echo "BRANCH=pre-master" >> $GITHUB_ENV
+            echo "DEST_PATH=~/domains/staging.tamimaquinarias.com/public_html/back/" >> $GITHUB_ENV
           else
-            echo "DEST_PATH=~/domains/tamimaquinarias.com/public_html/back" >> $GITHUB_ENV
-            echo "BRANCH=master" >> $GITHUB_ENV
+            echo "DEST_PATH=~/domains/tamimaquinarias.com/public_html/back/" >> $GITHUB_ENV
           fi
 
-      - name: Deploy and Migrate via SSH
+      - name: Test SSH Connection
+        run: |
+          for i in {1..3}; do
+            if ssh -4 -p ${{ secrets.SERVER_PORT }} \
+                -o ConnectTimeout=30 \
+                -o StrictHostKeyChecking=no \
+                ${{ secrets.SERVER_USER }}@${{ secrets.SERVER_HOST }} 'echo "SSH OK"'; then
+              exit 0
+            fi
+            echo "Intento $i/3 falló, esperando 15s..."
+            sleep 15
+          done
+          exit 1
+
+      - name: Deploy Backend with Rsync
+        uses: nick-fields/retry@v3
+        with:
+          timeout_minutes: 10
+          max_attempts: 3
+          retry_wait_seconds: 30
+          command: |
+            rsync -avz \
+              --timeout=300 \
+              --exclude='.git/' \
+              --exclude='.github/' \
+              --exclude='.env' \
+              --exclude='.env.*' \
+              --exclude='vendor/' \
+              --exclude='storage/' \
+              --exclude='node_modules/' \
+              -e "ssh -4 -p ${{ secrets.SERVER_PORT }} -o StrictHostKeyChecking=no -o ConnectTimeout=60 -o ServerAliveInterval=30 -o ServerAliveCountMax=3" \
+              ./ ${{ secrets.SERVER_USER }}@${{ secrets.SERVER_HOST }}:${{ env.DEST_PATH }}
+
+      - name: Clear Laravel Cache
         run: |
           ssh -p ${{ secrets.SERVER_PORT }} \
               -o StrictHostKeyChecking=no \
               ${{ secrets.SERVER_USER }}@${{ secrets.SERVER_HOST }} \
               "cd ${{ env.DEST_PATH }} && \
-               git fetch origin && \
-               git reset --hard origin/${{ env.BRANCH }} && \
-               DB_CONNECTION=mysql CACHE_STORE=array composer install --no-dev --optimize-autoloader --no-interaction && \
-               if [ \"${{ env.BRANCH }}\" = \"pre-master\" ]; then php artisan migrate --force; fi && \
                php artisan storage:link || true && \
-               php artisan route:clear && \
-               php artisan config:clear && \
-               CACHE_STORE=array php artisan cache:clear && \
-               php artisan view:clear"
+               php artisan optimize:clear"

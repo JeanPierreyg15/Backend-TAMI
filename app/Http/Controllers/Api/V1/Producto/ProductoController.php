@@ -118,11 +118,15 @@ class ProductoController extends Controller
     public function related($id)
     {
         try {
-            $producto = $this->productoService->relacionados((int) $id);
+            $producto = Producto::with(['productosRelacionados'])->findOrFail($id);
+            $relacionados = $producto->productosRelacionados;
+            if (!request()->user('sanctum')?->hasRole('ADMIN')) {
+                $relacionados->makeHidden(['precio', 'stock']);
+            }
 
             return response()->json([
                 'producto' => $producto->nombre,
-                'relacionados' => $producto->productosRelacionados
+                'relacionados' => $relacionados
             ]);
         } catch (\Illuminate\Database\Eloquent\ModelNotFoundException $e) {
             return $this->notFound('Producto');
@@ -140,10 +144,13 @@ class ProductoController extends Controller
      */
     public function paginate(Request $request)
     {
-        $productos = $this->productoService->paginados(
-            $request->get('perPage', 5),
-            $request->get('page', 1)
-        );
+        $perPage = $request->get('perPage', 5);
+        $page = $request->get('page', 1);
+
+        $productos = Producto::paginate($perPage, ['*'], 'page', $page);
+        if (!$request->user('sanctum')?->hasRole('ADMIN')) {
+            $productos->getCollection()->makeHidden(['precio', 'stock']);
+        }
 
         return response()->json([
             'data' => $productos->items()

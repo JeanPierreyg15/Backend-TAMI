@@ -92,6 +92,96 @@ class ClienteController extends Controller
                 $resultado['actualizado'] ? 'Cliente actualizado con éxito.' : 'Cliente creado con éxito',
                 $resultado['actualizado'] ? HttpStatusCode::OK : HttpStatusCode::CREATED
             );
+
+            DB::commit();
+
+            // Enviar correo de bienvenida si se proporcionó email
+            if ($datosValidados['email']) {
+                try {
+                    $enviadoProducto = false;
+
+                    if (!empty($datosValidados['producto_id'])) {
+                        $producto = \App\Models\Producto::with(['emailPasos', 'imagenes'])->find($datosValidados['producto_id']);
+                        if ($producto) {
+                            $emailPaso1 = $producto->emailPasos->firstWhere('paso', 1);
+                            if ($emailPaso1) {
+                                $asunto = $emailPaso1->asunto ?? 'Información sobre ' . $producto->nombre;
+                                $mensaje = $emailPaso1->mensaje ?? '';
+                                $mensaje = str_replace('{{nombre}}', $datosValidados['name'], $mensaje);
+
+                                $productData = [
+                                    'name' => $producto->nombre,
+                                    'main_image' => !empty($emailPaso1->imagen_url)
+                                        ? url($emailPaso1->imagen_url)
+                                        : asset('email/default-product.webp'),
+                                    'video_url' => $producto->video_url ?? null,
+                                    'client_name' => $datosValidados['name'],
+                                    'mensaje_html' => $mensaje,
+                                ];
+
+                                Mail::to($datosValidados['email'])->send(
+                                    new \App\Mail\ProductInfoMail(['product' => $productData], 'emails.product-generic', $asunto)
+                                );
+                                $enviadoProducto = true;
+                            }
+                        }
+                    }
+
+                    if (!$enviadoProducto && !empty($datosValidados['producto_id'])) {
+                        $producto = \App\Models\Producto::find($datosValidados['producto_id']);
+                        if ($producto) {
+                            // Fallback para productos: enviar información básica en lugar del Home Popup
+                            $imagenPrincipal = $producto->imagenes()->where('tipo', 'galeria')->first()
+                                            ?? $producto->imagenes()->first();
+
+                            $productData = [
+                                'name' => $producto->nombre,
+                                'main_image' => $imagenPrincipal
+                                    ? url($imagenPrincipal->url_imagen)
+                                    : asset('email/default-product.webp'),
+                                'video_url' => $producto->video_url ?? null,
+                                'client_name' => $datosValidados['name'],
+                                'mensaje_html' => "Información sobre {$producto->nombre}<br><br>Precio: S/ {$producto->precio}<br><br>Puedes ver más detalles aquí: <a href='" . url('/productos/' . $producto->link) . "'>Ver producto</a>",
+                            ];
+
+                            Mail::to($datosValidados['email'])->send(
+                                new \App\Mail\ProductInfoMail(['product' => $productData], 'emails.product-generic', 'Información sobre ' . $producto->nombre)
+                            );
+                            $enviadoProducto = true;
+                        }
+                    }
+
+                    if (!$enviadoProducto) {
+                        $setting = HomePopupSetting::with(['emailSteps'])->first();
+                    }
+
+                    if (!$enviadoProducto && $setting && $setting->email_enabled) {
+                        $emailSteps = $setting->emailSteps->keyBy('sequence');
+                        $defaultDelays = [0, 30, 1440];
+
+                        foreach ($emailSteps as $step) {
+                            $delay = $step->delay_minutes !== null ? (int) $step->delay_minutes : $defaultDelays[$step->sequence - 1];
+
+                            if ($delay !== -1) {
+                                \App\Jobs\SendMarketingEmailJob::dispatch($cliente, $step->sequence, [
+                                    'subject' => $step->subject,
+                                    'message' => $step->message,
+                                    'image_url' => $step->image_url,
+                                    'btn_text' => $step->btn_text,
+                                    'btn_link' => $step->btn_link,
+                                    'btn_bg_color' => $step->btn_bg_color,
+                                    'btn_text_color' => $step->btn_text_color,
+                                ])->delay(now()->addMinutes($delay));
+                            }
+                        }
+                    }
+                } catch (\Exception $e) {
+                    \Log::error('Error al enviar correo de registro: ' . $e->getMessage());
+                    // No cortamos el flujo si falla el correo
+                }
+            }
+
+            return $this->apiResponse->successResponse($cliente->fresh(), 'Cliente creado con éxito', HttpStatusCode::CREATED);
         } catch (\Exception $e) {
             return $this->apiResponse->errorResponse(
                 $this->safeErrorMessage($e, 'Crear el cliente'),

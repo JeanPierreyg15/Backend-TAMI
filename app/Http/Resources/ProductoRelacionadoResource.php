@@ -9,14 +9,16 @@ class ProductoRelacionadoResource extends JsonResource
 {
     public function toArray(Request $request): array
     {
+        $isAdmin = $request->user('sanctum')?->hasRole('ADMIN') ?? false;
+
         return [
             'id' => $this->id,
             'nombre' => $this->nombre,
             'link' => $this->link,
             'titulo' => $this->titulo,
             'subtitulo' => $this->subtitulo,
-            'stock' => $this->stock,
-            'precio' => $this->precio,
+            'stock' => $this->when($isAdmin, $this->stock),
+            'precio' => $this->when($isAdmin, $this->precio),
             'seccion' => $this->seccion,
             'descripcion' => $this->descripcion,
             

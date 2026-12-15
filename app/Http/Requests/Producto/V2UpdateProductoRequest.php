@@ -82,7 +82,7 @@ class V2UpdateProductoRequest extends FormRequest
         'detalle_titulo_color' => ['sometimes', 'nullable', 'string', 'regex:/^#([A-Fa-f0-9]{3}|[A-Fa-f0-9]{6})$/'],
         'detalle_titulo_estilo' => ['sometimes', 'nullable', 'string', 'in:normal,negrita,cursiva,negrita_cursiva,subrayado'],
         'stock' => [$required, 'integer', 'max:1000', 'min:0'],
-        'precio' => [$required, 'numeric', 'min:0'],
+        'precio' => [$required, 'numeric', 'min:0.01'],
         'seccion' => [$required, 'string', 'max:255'],
         'descripcion' => [$required, 'string', 'max:65535'],
         'especificaciones' => ['sometimes', 'nullable', 'string', 'max:65535'],

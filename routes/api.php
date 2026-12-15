@@ -96,8 +96,8 @@ Route::prefix('v1')->group(function () {
     });
 
     Route::controller(ProductoController::class)->prefix('productos')->group(function () {
-        // Rutas públicas con Rate Limit (60/min)
-        Route::middleware('throttle:api')->group(function () {
+        // La respuesta de productos varía según el rol; no se almacena en caché.
+        Route::middleware(['throttle:api', 'cache.headers:private;no_store'])->group(function () {
             Route::get('/', 'index');
             Route::get('/paginate', 'paginate');
             Route::get('/{id}', 'show');
