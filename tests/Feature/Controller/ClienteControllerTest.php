@@ -2,8 +2,11 @@
 
 namespace Tests\Feature\Controller;
 
+use App\Mail\ProductInfoMail;
 use App\Models\Cliente;
 use App\Models\ClienteSource;
+use App\Models\Producto;
+use App\Models\ProductoEmailPaso;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -125,6 +128,74 @@ class ClienteControllerTest extends TestCase
         $this->actingAs($this->admin(), 'sanctum');
 
         $this->deleteJson('/api/v1/clientes/999')->assertNotFound();
+    }
+
+    #[Test]
+    public function actualiza_un_cliente_existente(): void
+    {
+        $cliente = Cliente::factory()->create([
+            'name' => 'Nombre Viejo',
+            'email' => 'viejo@example.com',
+            'celular' => '+51 999-000-111',
+            'source_id' => $this->sourceInicio->id,
+        ]);
+
+        $this->actingAs($this->admin(), 'sanctum');
+
+        $this->putJson("/api/v1/clientes/{$cliente->id}", [
+            'name' => 'Nombre Nuevo',
+            'email' => 'nuevo@example.com',
+            'celular' => '+51 999-000-222',
+        ])->assertOk()->assertJsonPath('data.name', 'Nombre Nuevo');
+    }
+
+    #[Test]
+    public function actualiza_un_cliente_conservando_su_email(): void
+    {
+        $cliente = Cliente::factory()->create([
+            'name' => 'Nombre Viejo',
+            'email' => 'mismo@example.com',
+            'celular' => '+51 999-000-111',
+            'source_id' => $this->sourceInicio->id,
+        ]);
+
+        $this->actingAs($this->admin(), 'sanctum');
+
+        $this->putJson("/api/v1/clientes/{$cliente->id}", [
+            'name' => 'Nombre Nuevo',
+            'email' => 'mismo@example.com',
+            'celular' => '+51 999-000-222',
+        ])->assertOk()->assertJsonPath('data.name', 'Nombre Nuevo');
+
+        $this->assertDatabaseHas('clientes', [
+            'id' => $cliente->id,
+            'name' => 'Nombre Nuevo',
+            'email' => 'mismo@example.com',
+        ]);
+    }
+
+    #[Test]
+    public function sigue_rechazando_el_email_de_otro_cliente(): void
+    {
+        Cliente::factory()->create([
+            'email' => 'ocupado@example.com',
+            'celular' => '+51 999-000-333',
+            'source_id' => $this->sourceInicio->id,
+        ]);
+
+        $cliente = Cliente::factory()->create([
+            'email' => 'mio@example.com',
+            'celular' => '+51 999-000-444',
+            'source_id' => $this->sourceInicio->id,
+        ]);
+
+        $this->actingAs($this->admin(), 'sanctum');
+
+        $this->putJson("/api/v1/clientes/{$cliente->id}", [
+            'name' => $cliente->name,
+            'email' => 'ocupado@example.com',
+            'celular' => $cliente->celular,
+        ])->assertStatus(422)->assertJsonValidationErrors('email');
     }
 
     #[Test]

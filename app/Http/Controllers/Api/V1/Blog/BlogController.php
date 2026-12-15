@@ -6,7 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\PostBlog\PostStoreBlog;
 use App\Http\Requests\PostBlog\UpdateBlog;
 use App\Services\ApiResponseService;
-use Illuminate\Support\Facades\Storage;
+use App\Services\BlogService;
 use App\Models\Blog;
 use App\Http\Contains\HttpStatusCode;
 use App\Http\Resources\BlogResource;
@@ -21,8 +21,10 @@ class BlogController extends Controller
     use SafeErrorTrait;
     protected ApiResponseService $apiResponse;
 
-    public function __construct(ApiResponseService $apiResponse)
-    {
+    public function __construct(
+        ApiResponseService $apiResponse,
+        private BlogService $blogService,
+    ) {
         $this->apiResponse = $apiResponse;
     }
 
@@ -100,9 +102,10 @@ class BlogController extends Controller
     public function index()
     {
         try {
-            $blog = Blog::with(['imagenes', 'parrafos', 'producto', 'etiqueta'])->get();
+            $blogs = $this->blogService->listar();
+
             return $this->apiResponse->successResponse(
-                BlogResource::collection($blog),
+                BlogResource::collection($blogs),
                 'Blogs obtenidos exitosamente',
                 HttpStatusCode::OK
             );
@@ -114,18 +117,6 @@ class BlogController extends Controller
         }
     }
 
-    private function guardarImagen($archivo)
-    {
-        $extension = strtolower($archivo->getClientOriginalExtension());
-        $originalBase = pathinfo($archivo->getClientOriginalName(), PATHINFO_FILENAME);
-        $base = preg_replace('/[^A-Za-z0-9._\-]+/', '_', trim($originalBase));
-        if ($base === '' || $base === '.') {
-            $base = 'imagen';
-        }
-        $nombre = $base . '_' . uniqid() . '.' . $extension;
-        $path = $archivo->storeAs("imagenes", $nombre, "public");
-        return Storage::disk('public')->url($path);
-    }
 
     /**
      * @OA\Post(
@@ -238,9 +229,6 @@ class BlogController extends Controller
      */
     public function store(PostStoreBlog $request)
     {
-        $datosValidados = $request->validated();
-        DB::beginTransaction();
-
         try {
             if (!$request->hasFile('miniatura')) {
                 throw new \Exception('No se recibió miniatura como archivo');
@@ -323,16 +311,19 @@ class BlogController extends Controller
                 ]);
             }
 
-            DB::commit();
-            return $this->apiResponse->successResponse(new BlogResource($blog->fresh()), 'Blog creado con éxito.', HttpStatusCode::CREATED);
+            return $this->apiResponse->successResponse(
+                new BlogResource($blog),
+                'Blog creado con éxito.',
+                HttpStatusCode::CREATED
+            );
         } catch (\Exception $e) {
-            DB::rollBack();
             return $this->apiResponse->errorResponse(
                 $this->safeErrorMessage($e, 'crear el blog'),
                 HttpStatusCode::INTERNAL_SERVER_ERROR
             );
         }
     }
+    
     /**
      * Mostrar un blog específico
      *
@@ -395,8 +386,7 @@ class BlogController extends Controller
     public function show(int $id)
     {
         try {
-            $blog = Blog::with(['imagenes', 'parrafos', 'producto', 'etiqueta'])
-                ->findOrFail($id);
+            $blog = $this->blogService->buscar($id);
 
             return $this->apiResponse->successResponse(
                 new BlogResource($blog),
@@ -590,8 +580,6 @@ class BlogController extends Controller
      */
     public function update(UpdateBlog $request, $id)
     {
-        $datosValidados = $request->validated();
-        DB::beginTransaction();
         $blog = Blog::findOrFail($id);
 
         try {
@@ -697,77 +685,12 @@ class BlogController extends Controller
                     $idsImagenesExistentes = [$idsImagenesExistentes];
                 }
 
-                $altTexts = $datosValidados['img_alt'] ?? [];
-                $nombres = $datosValidados['img_nombre'] ?? [];
-                $titles = $datosValidados['img_tittle'] ?? [];
-                $parrafos = $datosValidados['parrafos'] ?? [];
-                $imagenesActuales = $blog->imagenes->keyBy('id');
-                $imagenesFinales = [];
-                $idsConservados = [];
-                $cursorArchivos = 0;
-                $cursorIds = 0;
-
-                foreach ($parrafos as $indice => $parrafo) {
-                    $tipo = $tiposImagen[$indice] ?? null;
-
-                    if ($tipo === 'file') {
-                        $archivo = $imagenesNuevas[$cursorArchivos] ?? null;
-                        $cursorArchivos++;
-
-                        if (!$archivo) {
-                            throw new \Exception('No se encontró la imagen nueva esperada para una sección.');
-                        }
-
-                        $imagenesFinales[] = [
-                            'ruta_imagen' => $this->guardarImagen($archivo),
-                            'img_alt' => $altTexts[$indice] ?? null,
-                            'img_nombre' => $nombres[$indice] ?? null,
-                            'img_tittle' => $titles[$indice] ?? null,
-                        ];
-                        continue;
-                    }
-
-                    $imagenId = $idsImagenesExistentes[$cursorIds] ?? null;
-                    $cursorIds++;
-
-                    if ($imagenId && isset($imagenesActuales[$imagenId])) {
-                        $imagenExistente = $imagenesActuales[$imagenId];
-                        $idsConservados[] = $imagenExistente->id;
-                        $imagenesFinales[] = [
-                            'ruta_imagen' => $imagenExistente->ruta_imagen,
-                            'img_alt' => empty($altTexts[$indice]) ? null : $altTexts[$indice],
-                            'img_nombre' => empty($nombres[$indice]) ? null : $nombres[$indice],
-                            'img_tittle' => empty($titles[$indice]) ? null : $titles[$indice],
-                        ];
-                        continue;
-                    }
-
-                    throw new \Exception('No se pudo resolver la imagen existente de una sección.');
-                }
-
-                foreach ($blog->imagenes as $imagen) {
-                    if (!in_array($imagen->id, $idsConservados)) {
-                        Storage::disk('public')->delete(str_replace('/storage/', '', $imagen->ruta_imagen));
-                    }
-                }
-
-                $blog->imagenes()->delete();
-
-                foreach ($imagenesFinales as $imagenData) {
-                    $blog->imagenes()->create($imagenData);
-                }
-
-                 // Recrear párrafos
-                $blog->parrafos()->delete();
-                foreach ($parrafos as $parrafo) {
-                    $blog->parrafos()->create(['parrafo' => $parrafo]);
-                }
-            }
-
-            DB::commit();
-            return $this->apiResponse->successResponse(new BlogResource($blog->fresh()), 'Blog actualizado exitosamente', HttpStatusCode::OK);
+            return $this->apiResponse->successResponse(
+                new BlogResource($blog),
+                'Blog actualizado exitosamente',
+                HttpStatusCode::OK
+            );
         } catch (\Exception $e) {
-            DB::rollBack();
             return $this->apiResponse->errorResponse(
                 $this->safeErrorMessage($e, 'actualizar el blog'),
                 HttpStatusCode::INTERNAL_SERVER_ERROR
@@ -812,28 +735,10 @@ class BlogController extends Controller
      */
     public function destroy($id)
     {
-        DB::beginTransaction();
-
         try {
             $blog = Blog::findOrFail($id);
 
-            $rutasImagenes = [];
-            foreach ($blog->imagenes as $imagen) {
-                $relativePath = str_replace('storage/', '', $imagen->ruta_imagen);
-                array_push($rutasImagenes, $relativePath);
-            }
-
-            $blog->imagenes()->delete();
-            $blog->parrafos()->delete();
-            $blog->etiqueta()->delete();
-
-            if (!empty($rutasImagenes)) {
-                Storage::disk('public')->delete($rutasImagenes);
-            }
-
-            $blog->delete();
-
-            DB::commit();
+            $this->blogService->eliminar($blog);
 
             return $this->apiResponse->successResponse(
                 null,
@@ -841,7 +746,6 @@ class BlogController extends Controller
                 HttpStatusCode::OK
             );
         } catch (\Exception $e) {
-            DB::rollBack();
             return $this->apiResponse->errorResponse(
                 $this->safeErrorMessage($e, 'eliminar el blog'),
                 HttpStatusCode::INTERNAL_SERVER_ERROR
@@ -851,13 +755,13 @@ class BlogController extends Controller
 
     public function paginate(Request $request)
     {
-        $perPage = $request->get('perPage', 5);
-        $page = $request->get('page', 1);
-
-        $blogs = Blog::paginate($perPage, ['*'], 'page', $page);
+        $blogs = $this->blogService->paginados(
+            $request->get('perPage', 5),
+            $request->get('page', 1)
+        );
 
         return response()->json([
-            'data'=> $blogs->items()
+            'data' => $blogs->items()
         ]);
     }
 }
