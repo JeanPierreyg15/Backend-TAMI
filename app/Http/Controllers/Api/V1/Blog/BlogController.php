@@ -684,7 +684,7 @@ class BlogController extends Controller
                 if (is_string($idsImagenesExistentes)) {
                     $idsImagenesExistentes = [$idsImagenesExistentes];
                 }
-
+            }
             return $this->apiResponse->successResponse(
                 new BlogResource($blog),
                 'Blog actualizado exitosamente',
