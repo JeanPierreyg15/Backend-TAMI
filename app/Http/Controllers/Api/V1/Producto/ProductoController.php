@@ -11,7 +11,7 @@ use App\Services\ProductoService;
 use App\Traits\ApiResponseTrait;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
-
+use App\Models\Producto;
 class ProductoController extends Controller
 {
     use ApiResponseTrait;
