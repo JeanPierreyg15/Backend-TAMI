@@ -9,8 +9,13 @@ on:
 
 jobs:
   deploy:
+    if: github.ref == 'refs/heads/master' || github.ref == 'refs/heads/pre-master'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
+
+    concurrency:
+      group: deploy-backend-${{ github.ref }}
+      cancel-in-progress: false
 
     steps:
       - name: Checkout code
@@ -20,7 +25,7 @@ jobs:
         uses: shimataro/ssh-key-action@v2
         with:
           key: ${{ secrets.SSH_PRIVATE_KEY }}
-          known_hosts: unnecessary
+          known_hosts: ${{ github.ref == 'refs/heads/pre-master' && secrets.SSH_KNOWN_HOSTS || 'unnecessary' }}
 
       - name: Set Target Environment
         run: |
@@ -35,7 +40,7 @@ jobs:
           for i in {1..3}; do
             if ssh -4 -p ${{ secrets.SERVER_PORT }} \
                 -o ConnectTimeout=30 \
-                -o StrictHostKeyChecking=no \
+                -o StrictHostKeyChecking=${{ github.ref == 'refs/heads/pre-master' && 'yes' || 'no' }} \
                 ${{ secrets.SERVER_USER }}@${{ secrets.SERVER_HOST }} 'echo "SSH OK"'; then
               exit 0
             fi
@@ -43,6 +48,19 @@ jobs:
             sleep 15
           done
           exit 1
+
+      - name: Backup Staging Database
+        if: github.ref == 'refs/heads/pre-master'
+        run: |
+          ssh -4 -p ${{ secrets.SERVER_PORT }} \
+            -o ConnectTimeout=60 \
+            -o ServerAliveInterval=30 \
+            -o ServerAliveCountMax=3 \
+            -o StrictHostKeyChecking=yes \
+            ${{ secrets.SERVER_USER }}@${{ secrets.SERVER_HOST }} \
+            "cd /home/u268804017/domains/staging.tamimaquinarias.com/public_html/back && \
+             php scripts/validate-staging.php && \
+             php scripts/backup-database.php"
 
       - name: Deploy Backend with Rsync
         uses: nick-fields/retry@v3
@@ -60,14 +78,28 @@ jobs:
               --exclude='vendor/' \
               --exclude='storage/' \
               --exclude='node_modules/' \
-              -e "ssh -4 -p ${{ secrets.SERVER_PORT }} -o StrictHostKeyChecking=no -o ConnectTimeout=60 -o ServerAliveInterval=30 -o ServerAliveCountMax=3" \
+              -e "ssh -4 -p ${{ secrets.SERVER_PORT }} -o StrictHostKeyChecking=${{ github.ref == 'refs/heads/pre-master' && 'yes' || 'no' }} -o ConnectTimeout=60 -o ServerAliveInterval=30 -o ServerAliveCountMax=3" \
               ./ ${{ secrets.SERVER_USER }}@${{ secrets.SERVER_HOST }}:${{ env.DEST_PATH }}
 
-      - name: Clear Laravel Cache
+      - name: Run Laravel Post Deploy
+        if: github.ref == 'refs/heads/pre-master'
+        run: |
+          ssh -4 -p ${{ secrets.SERVER_PORT }} \
+            -o ConnectTimeout=60 \
+            -o ServerAliveInterval=30 \
+            -o ServerAliveCountMax=3 \
+            -o StrictHostKeyChecking=yes \
+            ${{ secrets.SERVER_USER }}@${{ secrets.SERVER_HOST }} \
+            "cd ${{ env.DEST_PATH }} && \
+             RUN_MIGRATIONS=true \
+             bash post-deploy.sh"
+
+      - name: Clear Laravel Cache Production
+        if: github.ref == 'refs/heads/master'
         run: |
           ssh -p ${{ secrets.SERVER_PORT }} \
-              -o StrictHostKeyChecking=no \
-              ${{ secrets.SERVER_USER }}@${{ secrets.SERVER_HOST }} \
-              "cd ${{ env.DEST_PATH }} && \
-               php artisan storage:link || true && \
-               php artisan optimize:clear"
+            -o StrictHostKeyChecking=no \
+            ${{ secrets.SERVER_USER }}@${{ secrets.SERVER_HOST }} \
+            "cd ${{ env.DEST_PATH }} && \
+             php artisan storage:link || true && \
+             php artisan optimize:clear"
