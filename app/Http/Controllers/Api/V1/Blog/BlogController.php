@@ -227,102 +227,32 @@ class BlogController extends Controller
      *     )
      * )
      */
-    public function store(PostStoreBlog $request)
-    {
-        try {
-            if (!$request->hasFile('miniatura')) {
-                throw new \Exception('No se recibió miniatura como archivo');
-            }
+   public function store(PostStoreBlog $request)
+{
+    try {
+        $datosValidados = $request->validated();
 
-            $imagenPrincipal = $request->file("miniatura");
-            $rutaImagenPrincipal = $this->guardarImagen($imagenPrincipal);
-            $heroImagePath = null;
-            if ($request->hasFile('hero_image')) {
-                $heroImagePath = $this->guardarImagen(
-                    $request->file('hero_image')
-                );
-            }
-            $blogData = [
-                "titulo" => $datosValidados["titulo"],
-                "producto_id" => $datosValidados["producto_id"],
-                // Sanear el link: evita caracteres inválidos en URLs y en el
-                // sistema de archivos al generar el sitio estático (ej. ":" en Windows)
-                "link" => Str::slug($datosValidados["link"]),
-                "subtitulo1" => $datosValidados["subtitulo1"],
-                "subtitulo2" => $datosValidados["subtitulo2"],
-                "video_url" => $datosValidados["video_url"],
-                "video_titulo" => $datosValidados["video_titulo"],
-                "miniatura" => $rutaImagenPrincipal,
-                "miniatura_nombre" => $datosValidados["miniatura_nombre"] ?? null,
-                "miniatura_alt" => $datosValidados["miniatura_alt"] ?? null,
-                "miniatura_tittle" => $datosValidados["miniatura_tittle"] ?? null,
-                "hero_image" => $heroImagePath,
-                "hero_image_nombre" => $datosValidados["hero_image_nombre"] ?? null,
-                "hero_image_alt" => $datosValidados["hero_image_alt"] ?? null,
-                "hero_image_tittle" => $datosValidados["hero_image_tittle"] ?? null,
-            ];
+        $datosValidados['link'] = Str::slug(
+            $datosValidados['link']
+        );
 
-            if (isset($datosValidados['created_at'])) {
-                $blogData['created_at'] = $datosValidados['created_at'];
-            }
-            
-            $blog = Blog::create($blogData);
+        $blog = $this->blogService->crear(
+            $datosValidados,
+            $request
+        );
 
-            if (
-                isset($datosValidados['meta_titulo']) ||
-                isset($datosValidados['meta_descripcion']) ||
-                isset($datosValidados['popup_button_text']) ||
-                isset($datosValidados['popup_button_color']) ||
-                isset($datosValidados['popup_text_color']) ||
-                isset($datosValidados['popup_estilo']) ||
-                isset($datosValidados['popup3_sin_fondo'])
-            ) {
-                $blog->etiqueta()->create([
-                    'meta_titulo' => $datosValidados['meta_titulo'] ?? null,
-                    'meta_descripcion' => $datosValidados['meta_descripcion'] ?? null,
-                    'popup_button_text' => $datosValidados['popup_button_text'] ?? null,
-                    'popup_button_color' => $datosValidados['popup_button_color'] ?? null,
-                    'popup_text_color' => $datosValidados['popup_text_color'] ?? null,
-                    'popup_estilo' => $datosValidados['popup_estilo'] ?? null,
-                    'popup3_sin_fondo' => $datosValidados['popup3_sin_fondo'] ?? null,
-                ]);
-            }
-
-            // Guardar imágenes solo si se envían
-            if (isset($datosValidados['imagenes'])) {
-                $imagenes = $request->file("imagenes", []);
-                $altTexts = $datosValidados["img_alt"] ?? [];
-                $nombres = $datosValidados["img_nombre"] ?? [];
-                $titles = $datosValidados["img_tittle"] ?? [];
-                foreach ($imagenes as $i => $imagen) {
-                    $ruta = $this->guardarImagen($imagen);
-                    $blog->imagenes()->create([
-                        "ruta_imagen" => $ruta,
-                        "img_alt" => $altTexts[$i] ?? null,
-                        "img_nombre" => $nombres[$i] ?? null,
-                        "img_tittle" => $titles[$i] ?? null,
-                    ]);
-                }
-            }
-
-            foreach ($datosValidados["parrafos"] as $item) {
-                $blog->parrafos()->createMany([
-                    ["parrafo" => $item]
-                ]);
-            }
-
-            return $this->apiResponse->successResponse(
-                new BlogResource($blog),
-                'Blog creado con éxito.',
-                HttpStatusCode::CREATED
-            );
-        } catch (\Exception $e) {
-            return $this->apiResponse->errorResponse(
-                $this->safeErrorMessage($e, 'crear el blog'),
-                HttpStatusCode::INTERNAL_SERVER_ERROR
-            );
-        }
+        return $this->apiResponse->successResponse(
+            new BlogResource($blog),
+            'Blog creado con éxito.',
+            HttpStatusCode::CREATED
+        );
+    } catch (\Exception $e) {
+        return $this->apiResponse->errorResponse(
+            $this->safeErrorMessage($e, 'crear el blog'),
+            HttpStatusCode::INTERNAL_SERVER_ERROR
+        );
     }
+}
     
     /**
      * Mostrar un blog específico
@@ -579,124 +509,36 @@ class BlogController extends Controller
      * )
      */
     public function update(UpdateBlog $request, $id)
-    {
-        $blog = Blog::findOrFail($id);
+{
+    $blog = Blog::findOrFail($id);
 
-        try {
-            $camposActualizar = [];
+    try {
+        $datosValidados = $request->validated();
 
-            foreach ([
-                "titulo",
-                "producto_id",
-                "link",
-                "subtitulo1",
-                "subtitulo2",
-                "video_url",
-                "video_titulo",
-                "miniatura_nombre",
-                "miniatura_alt",
-                "miniatura_tittle",
-                "hero_image_nombre",
-                "hero_image_alt",
-                "hero_image_tittle",
-                "created_at"
-            ] as $campo) {
-                if ($request->has($campo)) {
-                    $camposActualizar[$campo] = $datosValidados[$campo];
-                }
-            }
-
-            // Sanear el link (mismo criterio que en store)
-            if ($request->has('link')) {
-                $camposActualizar['link'] = Str::slug($datosValidados['link']);
-            }
-
-            if ($request->hasFile('miniatura')) {
-                if ($blog->miniatura) {
-                    $rutaAnterior = str_replace('/storage/', '', $blog->miniatura);
-                    Storage::disk('public')->delete($rutaAnterior);
-                }
-                $camposActualizar['miniatura'] = $this->guardarImagen($request->file('miniatura'));
-            } 
-            if ($request->hasFile('hero_image')) {
-                if ($blog->hero_image) {
-                    $rutaAnterior = str_replace('/storage/', '', $blog->hero_image);
-                    Storage::disk('public')->delete($rutaAnterior);
-                }
-
-                $camposActualizar['hero_image'] = $this->guardarImagen(
-                    $request->file('hero_image')
-                );
-            }
-            
-            elseif ($request->has('miniatura') && $datosValidados['miniatura'] === null) {
-                if ($blog->miniatura) {
-                    $rutaAnterior = str_replace('/storage/', '', $blog->miniatura);
-                    Storage::disk('public')->delete($rutaAnterior);
-                }
-                $camposActualizar['miniatura'] = null;
-            }
-
-            $blog->update($camposActualizar);
-
-            if (
-                isset($datosValidados['meta_titulo']) ||
-                isset($datosValidados['meta_descripcion']) ||
-                isset($datosValidados['popup_button_text']) ||
-                isset($datosValidados['popup_button_color']) ||
-                isset($datosValidados['popup_text_color']) ||
-                isset($datosValidados['popup_estilo']) ||
-                isset($datosValidados['popup3_sin_fondo'])
-            ) {
-                $blog->etiqueta()->updateOrCreate(
-                    ['blog_id' => $blog->id],
-                    [
-                        'meta_titulo' => $datosValidados['meta_titulo'] ?? null,
-                        'meta_descripcion' => $datosValidados['meta_descripcion'] ?? null,
-                        'popup_button_text' => $datosValidados['popup_button_text'] ?? null,
-                        'popup_button_color' => $datosValidados['popup_button_color'] ?? null,
-                        'popup_text_color' => $datosValidados['popup_text_color'] ?? null,
-                        'popup_estilo' => $datosValidados['popup_estilo'] ?? null,
-                        'popup3_sin_fondo' => $datosValidados['popup3_sin_fondo'] ?? null,
-                    ]
-                );
-            } else if ($blog->etiqueta && (
-                !isset($datosValidados['meta_titulo']) &&
-                !isset($datosValidados['meta_descripcion']) &&
-                !isset($datosValidados['popup_button_text']) &&
-                !isset($datosValidados['popup_button_color']) &&
-                !isset($datosValidados['popup_text_color']) &&
-                !isset($datosValidados['popup_estilo']) &&
-                !isset($datosValidados['popup3_sin_fondo'])
-            )) {
-                $blog->etiqueta()->delete();
-            }
-
-
-            if ($request->has('parrafos') || $request->has('imagenes') || $request->has('imagen_ids')) {
-                $tiposImagen = $request->input('imagen_tipo', []);
-                if (is_string($tiposImagen)) {
-                    $tiposImagen = [$tiposImagen];
-                }
-
-                $imagenesNuevas = $request->file('imagenes', []);
-                $idsImagenesExistentes = $request->input('imagen_ids', []);
-                if (is_string($idsImagenesExistentes)) {
-                    $idsImagenesExistentes = [$idsImagenesExistentes];
-                }
-            }
-            return $this->apiResponse->successResponse(
-                new BlogResource($blog),
-                'Blog actualizado exitosamente',
-                HttpStatusCode::OK
-            );
-        } catch (\Exception $e) {
-            return $this->apiResponse->errorResponse(
-                $this->safeErrorMessage($e, 'actualizar el blog'),
-                HttpStatusCode::INTERNAL_SERVER_ERROR
+        if (isset($datosValidados['link'])) {
+            $datosValidados['link'] = Str::slug(
+                $datosValidados['link']
             );
         }
+
+        $blog = $this->blogService->actualizar(
+            $blog,
+            $datosValidados,
+            $request
+        );
+
+        return $this->apiResponse->successResponse(
+            new BlogResource($blog),
+            'Blog actualizado exitosamente',
+            HttpStatusCode::OK
+        );
+    } catch (\Exception $e) {
+        return $this->apiResponse->errorResponse(
+            $this->safeErrorMessage($e, 'actualizar el blog'),
+            HttpStatusCode::INTERNAL_SERVER_ERROR
+        );
     }
+}
 
     /**
      * @OA\Delete(
