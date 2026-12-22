@@ -3,13 +3,12 @@ name: Deploy Laravel Backend
 on:
   push:
     branches:
-      - master
       - pre-master
   workflow_dispatch:
 
 jobs:
   deploy:
-    if: github.ref == 'refs/heads/master' || github.ref == 'refs/heads/pre-master'
+    if: github.ref == 'refs/heads/pre-master'
     runs-on: ubuntu-latest
     timeout-minutes: 30
 

@@ -1,0 +1,114 @@
+
+name: Deploy Laravel Backend Production
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    environment: production
+
+    concurrency:
+      group: deploy-backend-production
+      cancel-in-progress: false
+
+    env:
+      SERVER_PORT: ${{ secrets.SERVER_PORT }}
+      SERVER_USER: ${{ secrets.SERVER_USER }}
+      SERVER_HOST: ${{ secrets.SERVER_HOST }}
+      DEST_PATH: /home/u268804017/domains/tamimaquinarias.com/public_html/back
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v5
+
+      - name: Validate PHP scripts
+        run: |
+          php -l scripts/validate-production.php
+          php -l scripts/backup-production.php
+          bash -n post-deploy-production.sh
+
+      - name: Install SSH Key
+        uses: shimataro/ssh-key-action@v2
+        with:
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          known_hosts: ${{ secrets.SSH_KNOWN_HOSTS }}
+
+      - name: Test SSH Connection
+        run: |
+          ssh -4 -p "$SERVER_PORT" \
+            -o ConnectTimeout=30 \
+            -o StrictHostKeyChecking=yes \
+            "$SERVER_USER@$SERVER_HOST" 'echo "SSH OK"'
+
+      - name: Validate and Backup Production
+        run: |
+          set -euo pipefail
+
+          sha256sum scripts/validate-production.php \
+            scripts/backup-production.php | \
+          ssh -4 -p "$SERVER_PORT" \
+            -o StrictHostKeyChecking=yes \
+            -o ConnectTimeout=60 \
+            -o ServerAliveInterval=30 \
+            "$SERVER_USER@$SERVER_HOST" \
+            "cd '$DEST_PATH' && \
+             sha256sum -c - && \
+             php scripts/validate-production.php && \
+             php scripts/backup-production.php"
+
+      - name: Deploy Production with Rsync
+        run: |
+          rsync -avz \
+            --timeout=300 \
+            --exclude='.git/' \
+            --exclude='.github/' \
+            --exclude='.env' \
+            --exclude='.env.*' \
+            --exclude='vendor/' \
+            --exclude='storage/' \
+            --exclude='node_modules/' \
+            -e "ssh -4 -p $SERVER_PORT -o StrictHostKeyChecking=yes -o ConnectTimeout=60 -o ServerAliveInterval=30" \
+            ./ "$SERVER_USER@$SERVER_HOST:$DEST_PATH/"
+
+      - name: Run Production Post Deploy
+        run: |
+          ssh -4 -p "$SERVER_PORT" \
+            -o StrictHostKeyChecking=yes \
+            -o ConnectTimeout=60 \
+            -o ServerAliveInterval=30 \
+            "$SERVER_USER@$SERVER_HOST" \
+            "cd '$DEST_PATH' && \
+             RUN_MIGRATIONS=false bash post-deploy-production.sh"
+
+      - name: Verify Production API
+        run: |
+          set -euo pipefail
+
+          HTTP_STATUS=$(curl -4 \
+            --fail \
+            --silent \
+            --show-error \
+            --connect-timeout 15 \
+            --max-time 30 \
+            --retry 3 \
+            --retry-delay 5 \
+            --output /dev/null \
+            --write-out "%{http_code}" \
+            "https://apitami.tamimaquinarias.com/api/v1/productos")
+
+          echo "Production API HTTP: $HTTP_STATUS"
+
+          if [ "$HTTP_STATUS" != "200" ]; then
+            echo "ERROR: La API de producción no responde correctamente"
+            exit 1
+          fi
+
+          echo "API de producción validada"
