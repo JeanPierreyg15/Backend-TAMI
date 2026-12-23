@@ -1,6 +1,7 @@
 <?php
 
 use Illuminate\Support\Facades\Route;
+use App\Http\Controllers\Api\V1\CicdValidationController;
 use App\Http\Controllers\Api\V1\Auth\AuthController;
 use App\Http\Controllers\Api\V1\Blog\BlogController;
 use App\Http\Controllers\Api\V1\User\UserController;
@@ -26,6 +27,9 @@ use App\Http\Controllers\Api\V1\Configuracion\HorarioAtencionController;
 
 
 Route::prefix('v1')->group(function () {
+        // Validacion temporal CI/CD
+    Route::middleware(['throttle:api', 'cache.headers:no_store'])
+        ->get('/cicd-validation', [CicdValidationController::class, 'index']);
 
     Route::controller(HomePopupSettingController::class)->prefix('popup-settings')->group(function () {
         Route::middleware('throttle:api')->get('/public', 'showPublic');
