@@ -12,6 +12,7 @@ use App\Http\Controllers\Api\V1\Email\EmailController;
 use App\Http\Controllers\Api\V1\WhatsApp\WhatsAppController;
 use App\Http\Controllers\RoleController;
 use App\Http\Controllers\Api\V1\WhatsApp\CampanaController;
+use App\Http\Controllers\Api\V1\HealthController;
 
 use App\Http\Controllers\Api\V1\Reclamos\ClaimController;
 use App\Http\Controllers\Api\V1\Reclamos\ContactMessageController;
@@ -27,6 +28,9 @@ use App\Http\Controllers\Api\V1\Configuracion\HorarioAtencionController;
 
 
 Route::prefix('v1')->group(function () {
+        // Verificacion de disponibilidad del backend
+    Route::middleware(['throttle:api', 'cache.headers:no_store'])
+        ->get('/health', [HealthController::class, 'index']);
         // Validacion temporal CI/CD
     Route::middleware(['throttle:api', 'cache.headers:no_store'])
         ->get('/cicd-validation', [CicdValidationController::class, 'index']);
